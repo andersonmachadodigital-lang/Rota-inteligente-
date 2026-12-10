@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="descricao_servico">Lê o texto da oferta de corrida na tela e mostra uma faixa verde, amarela ou vermelha. Não toca em nada e não aceita corridas.</string>
+</resources>
