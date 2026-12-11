@@ -16,11 +16,13 @@ import android.widget.TextView
 
 class ServicoOferta : AccessibilityService() {
 
+    private val pacoteUber = "com.ubercab.driver"
     private val handler = Handler(Looper.getMainLooper())
     private var painel: LinearLayout? = null
     private var linhaTitulo: TextView? = null
     private var linhaDetalhe: TextView? = null
     private var ultimaLeitura = 0L
+    private var contagem = 0
 
     private val esconder = Runnable { painel?.visibility = View.GONE }
 
@@ -31,30 +33,62 @@ class ServicoOferta : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        contagem++
 
         val agora = System.currentTimeMillis()
-        if (agora - ultimaLeitura < 150) return
+        if (agora - ultimaLeitura < 100) return
         ultimaLeitura = agora
 
-        val raiz = rootInActiveWindow ?: return
-        val sb = StringBuilder()
-        coletar(raiz, sb, 0)
-        val texto = sb.toString()
+        val candidatos = mutableListOf<String>()
 
-        if (texto.contains("R$") && texto.contains("min", ignoreCase = true)) {
-            Estado.ultimoTexto = texto.take(1500)
+        val sbEvento = StringBuilder()
+        for (t in event.text) {
+            if (!t.isNullOrBlank()) sbEvento.append(t).append(" ")
+        }
+        if (sbEvento.isNotEmpty()) candidatos.add(sbEvento.toString())
+
+        var janelasUber = 0
+        try {
+            for (w in windows) {
+                val raiz = w.root ?: continue
+                if (raiz.packageName?.toString() == pacoteUber) {
+                    janelasUber++
+                    val sb = StringBuilder()
+                    coletar(raiz, sb, 0)
+                    if (sb.isNotEmpty()) candidatos.add(sb.toString())
+                }
+            }
+        } catch (e: Exception) {
         }
 
-        val entrada = ParserOferta.ler(texto) ?: return
-        if (validar(entrada) != null) return
+        val fonte = event.source
+        if (fonte != null) {
+            val sb = StringBuilder()
+            coletar(fonte, sb, 0)
+            if (sb.isNotEmpty()) candidatos.add(sb.toString())
+        }
 
-        val resultado = avaliar(entrada, Config.carregar(this))
-        Estado.ultimaOferta = "Valor " + brl(entrada.valor) +
-            " | aproximação " + num(entrada.kmAproximacao) + " km" +
-            " | viagem " + num(entrada.kmPercurso) + " km" +
-            " | " + num(entrada.minutos) + " min" +
-            " | " + resultado.cor.name
-        mostrar(resultado)
+        val resumo = "[eventos=" + contagem + " | janelasUber=" + janelasUber +
+            " | " + AccessibilityEvent.eventTypeToString(event.eventType) + "] "
+        val maior = candidatos.maxByOrNull { it.length }
+        if (maior != null) {
+            if (maior.contains("R$") || !Estado.ultimoTexto.contains("R$")) {
+                Estado.ultimoTexto = resumo + maior.take(1500)
+            }
+        }
+
+        for (c in candidatos) {
+            val entrada = ParserOferta.ler(c) ?: continue
+            if (validar(entrada) != null) continue
+            val resultado = avaliar(entrada, Config.carregar(this))
+            Estado.ultimaOferta = "Valor " + brl(entrada.valor) +
+                " | aproximação " + num(entrada.kmAproximacao) + " km" +
+                " | viagem " + num(entrada.kmPercurso) + " km" +
+                " | " + num(entrada.minutos) + " min" +
+                " | " + resultado.cor.name
+            mostrar(resultado)
+            return
+        }
     }
 
     private fun coletar(no: AccessibilityNodeInfo?, saida: StringBuilder, nivel: Int) {
